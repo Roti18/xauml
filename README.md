@@ -43,6 +43,19 @@ Dataset tidak ikut di repo. Taruh di folder `data/`:
 .venv\Scripts\python forward.py     # forward test di data MT5 baru
 ```
 
+### Paper trading (MT5 demo)
+
+MT5 harus terbuka, login ke demo account, dan tombol Algo Trading menyala. Script menolak jalan di real account. Jalankan sekali sehari setelah candle D1 close (sekitar jam 05.00 sampai 06.00 WIB).
+
+```
+.venv\Scripts\python paper.py --smoke      # sekali saja: test order benar-benar ter-fill
+.venv\Scripts\python paper.py              # harian: tutup posisi expired, cek signal, entry BUY kalau ada
+.venv\Scripts\python paper.py --dry-run    # sama tapi order tidak dikirim
+.venv\Scripts\python paper.py --report     # evaluasi trade yang sudah close vs hasil backtest
+```
+
+Dengan risk 1% dan SL 2 ATR D1, lot minimum 0.01 butuh equity sekitar $24.000 (ATR Desember 2026). Account lebih kecil tidak bisa entry dengan aturan ini.
+
 Semua parameter ada di `config.py`. Output tersimpan di `results/`, history setiap run ada di `results/history.csv`.
 
 ## Files
@@ -59,6 +72,7 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 | `experiment.py` | Grid search setup di CV |
 | `experiment_filters.py` | Perbandingan trend filter dan position sizing |
 | `fetch_macro.py` | Download DXY dan US10Y harian |
+| `paper.py` | Paper trading di MT5 demo |
 | `check.py` | Sanity check |
 
 ## Roadmap
@@ -71,7 +85,8 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 - [x] Holdout test 2024 sampai 2025
 - [x] Forward test data MT5 Feb sampai Nov 2026
 - [x] Trend filter MA200 dan position sizing risk 1% per trade
-- [ ] Paper trading semi otomatis di MT5 demo account
+- [x] Script paper trading semi otomatis (`paper.py`), dry-run dan order_check lolos
+- [ ] Paper trading live di MT5 demo account, minimal 20 trade
 - [ ] Entry di M15 untuk hari dengan buy signal dari D1
 - [ ] Sell signal hanya di bawah MA200
 - [ ] News features
