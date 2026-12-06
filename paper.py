@@ -1,0 +1,220 @@
+r"""Semi-automatic paper trading on an MT5 DEMO account (refuses anything else).
+Run once a day after the D1 candle closes (from ~05:00-06:00 WIB). MT5 must be open, logged in,
+with Algo Trading on.
+
+  .venv\Scripts\python paper.py            # close expired trades, signal, BUY if signal
+  .venv\Scripts\python paper.py --dry-run  # same, but only order_check (no order sent)
+  .venv\Scripts\python paper.py --report   # only evaluate closed paper trades vs backtest
+  .venv\Scripts\python paper.py --smoke    # plumbing test: open 0.01 lot BUY, close it at once (own tag)
+
+Writes results/paper_log.csv (every run) and results/paper_trades.csv (closed trades).
+"""
+import argparse
+import json
+import math
+import os
+import sys
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import MetaTrader5 as mt5
+import pandas as pd
+
+import config as C
+import data
+import train
+
+SYMBOL = "XAUUSD"
+MAGIC = 180618                      # tags our orders so manual trades are never touched
+SMOKE_MAGIC = MAGIC + 1             # smoke tests, excluded from the report
+MT5_FROM = datetime(2024, 1, 1)     # MT5 bars from here, Kaggle history before
+LOG = f"{C.RESULTS}/paper_log.csv"
+TRADES = f"{C.RESULTS}/paper_trades.csv"
+
+
+def connect():
+    if not mt5.initialize():
+        sys.exit(f"MT5 not reachable: {mt5.last_error()}. Open MT5 and log in to the demo account.")
+    a = mt5.account_info()
+    if a is None or a.trade_mode != mt5.ACCOUNT_TRADE_MODE_DEMO:
+        mt5.shutdown()
+        sys.exit("REFUSED: not a demo account. paper.py only trades demo.")
+    return a
+
+
+def server_now():
+    # MetaQuotes-style server time = New York + 7h (D1 candle closes at NY 17:00 = server 00:00)
+    return datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None) + timedelta(hours=7)
+
+
+def candles():
+    r = mt5.copy_rates_range(SYMBOL, mt5.TIMEFRAME_D1, MT5_FROM, datetime.now() + timedelta(days=2))
+    if r is None or len(r) == 0:
+        sys.exit(f"no D1 data for {SYMBOL}: {mt5.last_error()}")
+    m = pd.DataFrame(r)
+    m.index = pd.to_datetime(m["time"], unit="s")
+    m = m[["open", "high", "low", "close"]].astype(float)
+    m = m[m.index.normalize() < pd.Timestamp(server_now()).normalize()]  # closed candles only
+    old = data.load(C.DATA)
+    return pd.concat([old[old.index < m.index[0]], m])
+
+
+def signal(df):
+    X = data.features(df, None, C.EXTRA_FEATURES)
+    d, feats = train.build(df)
+    p = float(train.fit(d, feats).predict_proba(X.iloc[[-1]][feats])[:, 1][0])
+    thr = json.load(open(f"{C.RESULTS}/best.json"))["threshold"]
+    dist = float(X["dist_ma200"].iloc[-1])
+    buy = p >= thr and (dist > 0 or not C.TREND_FILTER)
+    return {"bar": str(df.index[-1].date()), "close": float(df["close"].iloc[-1]), "p": round(p, 4),
+            "threshold": thr, "dist_ma200": round(dist, 4), "atr": float(data.atr(df).iloc[-1]), "buy": buy}
+
+
+def ours():
+    return [p for p in (mt5.positions_get(symbol=SYMBOL) or []) if p.magic == MAGIC]
+
+
+def send(req, dry):
+    res = mt5.order_check(req) if dry else mt5.order_send(req)
+    if res is None:
+        return {"ok": False, "retcode": None, "comment": str(mt5.last_error())}
+    ok = res.retcode == 0 if dry else res.retcode == mt5.TRADE_RETCODE_DONE
+    return {"ok": ok, "retcode": res.retcode, "comment": res.comment, "order": getattr(res, "order", 0)}
+
+
+def filling():
+    fm = mt5.symbol_info(SYMBOL).filling_mode
+    return mt5.ORDER_FILLING_FOK if fm & 1 else mt5.ORDER_FILLING_IOC if fm & 2 else mt5.ORDER_FILLING_RETURN
+
+
+def close_expired(df, dry):
+    out = []
+    for pos in ours():
+        opened = pd.Timestamp(pos.time, unit="s").normalize()
+        held = int((df.index > opened).sum())          # closed D1 candles since entry day
+        if held < C.HORIZON:
+            continue
+        tick = mt5.symbol_info_tick(SYMBOL)
+        req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": SYMBOL, "volume": pos.volume, "type": mt5.ORDER_TYPE_SELL,
+               "position": pos.ticket, "price": tick.bid, "deviation": 50, "magic": MAGIC,
+               "comment": "xauml timeout", "type_time": mt5.ORDER_TIME_GTC, "type_filling": filling()}
+        out.append({"ticket": pos.ticket, "held": held, **send(req, dry)})
+    return out
+
+
+def lot_for(equity, sl_dist):
+    i = mt5.symbol_info(SYMBOL)
+    money_per_lot = sl_dist / i.trade_tick_size * i.trade_tick_value   # loss of 1 lot if SL is hit
+    lot = math.floor(equity * C.RISK_PER_TRADE / money_per_lot / i.volume_step) * i.volume_step
+    return round(min(lot, i.volume_max), 2), money_per_lot, i.volume_min
+
+
+def buy(sig, equity, dry):
+    tick = mt5.symbol_info_tick(SYMBOL)
+    i = mt5.symbol_info(SYMBOL)
+    sl_dist = C.BARRIER_ATR * sig["atr"]
+    lot, money_per_lot, vmin = lot_for(equity, sl_dist)
+    if lot < vmin:
+        return {"ok": False, "comment": f"lot {lot} < min {vmin}: account too small for 1% risk"}
+    price = tick.ask
+    req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": SYMBOL, "volume": lot, "type": mt5.ORDER_TYPE_BUY,
+           "price": price, "sl": round(price - sl_dist, i.digits), "tp": round(price + sl_dist, i.digits),
+           "deviation": 50, "magic": MAGIC, "comment": "xauml d1", "type_time": mt5.ORDER_TIME_GTC,
+           "type_filling": filling()}
+    return {**send(req, dry), "lot": lot, "price": price, "sl": req["sl"], "tp": req["tp"],
+            "risk_money": round(lot * money_per_lot, 2)}
+
+
+def smoke(dry):
+    """Open the minimum BUY with SL/TP and close it right away: proves orders really fill."""
+    i, tick = mt5.symbol_info(SYMBOL), mt5.symbol_info_tick(SYMBOL)
+    base = {"action": mt5.TRADE_ACTION_DEAL, "symbol": SYMBOL, "volume": i.volume_min, "deviation": 50,
+            "magic": SMOKE_MAGIC, "comment": "xauml smoke", "type_time": mt5.ORDER_TIME_GTC, "type_filling": filling()}
+    opened = send({**base, "type": mt5.ORDER_TYPE_BUY, "price": tick.ask,
+                   "sl": round(tick.ask - 50, i.digits), "tp": round(tick.ask + 50, i.digits)}, dry)
+    print("open :", opened)
+    if dry or not opened["ok"]:
+        return
+    pos = [p for p in (mt5.positions_get(symbol=SYMBOL) or []) if p.magic == SMOKE_MAGIC]
+    for p in pos:
+        closed = send({**base, "type": mt5.ORDER_TYPE_SELL, "position": p.ticket,
+                       "price": mt5.symbol_info_tick(SYMBOL).bid}, dry)
+        print("close:", closed)
+    print("SMOKE OK" if pos else "SMOKE: opened but position not found, check MT5")
+
+
+def log(row):
+    old = pd.read_csv(LOG) if os.path.exists(LOG) else None
+    pd.concat([old, pd.DataFrame([row])]).to_csv(LOG, index=False)
+
+
+def report():
+    deals = mt5.history_deals_get(datetime(2026, 1, 1), datetime.now() + timedelta(days=1)) or []
+    deals = [d for d in deals if d.magic == MAGIC]
+    if not deals:
+        print("report: no closed paper trades yet")
+        return
+    df = pd.DataFrame([d._asdict() for d in deals])
+    df["net"] = df["profit"] + df["commission"] + df["swap"] + df.get("fee", 0)
+    risk = {}
+    if os.path.exists(LOG):
+        lg = pd.read_csv(LOG)
+        lg = lg[lg["action"] == "BUY"]
+        risk = dict(zip(lg["order"], lg["risk_money"]))
+    rows = []
+    for pid, g in df.groupby("position_id"):
+        if not (g["entry"] == mt5.DEAL_ENTRY_OUT).any():
+            continue  # still open
+        r = risk.get(pid)
+        rows.append({"position": pid, "open": pd.Timestamp(g["time"].min(), unit="s"),
+                     "close": pd.Timestamp(g["time"].max(), unit="s"), "net": round(g["net"].sum(), 2),
+                     "risk_money": r, "R": round(g["net"].sum() / r, 3) if r else None})
+    if not rows:
+        print("report: no closed paper trades yet")
+        return
+    t = pd.DataFrame(rows)
+    t.to_csv(TRADES, index=False)
+    best = json.load(open(f"{C.RESULTS}/best.json"))
+    print(t.to_string(index=False))
+    print(f"\npaper: {len(t)} trades | win rate {(t.net > 0).mean():.0%} | total R {t.R.sum():.2f} | avg R {t.R.mean():.2f}")
+    print(f"backtest CV expects: win rate {best['win_rate']:.0%} | avg R {best['avg_ret'] / C.RISK_PER_TRADE:.2f}")
+    if len(t) < 20:
+        print("(under 20 trades: too few to judge, keep running)")
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--report", action="store_true")
+    ap.add_argument("--smoke", action="store_true")
+    a = ap.parse_args()
+    acc = connect()
+    try:
+        if a.report:
+            report()
+            sys.exit()
+        if not mt5.terminal_info().trade_allowed and not a.dry_run:
+            sys.exit("Algo Trading is OFF in MT5: click the 'Algo Trading' button in the toolbar, then rerun.")
+        mt5.symbol_select(SYMBOL, True)
+        if a.smoke:
+            smoke(a.dry_run)
+            sys.exit()
+        df = candles()
+        sig = signal(df)
+        closed = close_expired(df, a.dry_run)
+        open_now = ours()
+        row = {"run_time": datetime.now().isoformat(timespec="seconds"), "dry_run": a.dry_run,
+               "equity": acc.equity, **sig, "closed_expired": json.dumps(closed), "open_positions": len(open_now)}
+        if open_now:
+            row["action"] = "HOLD (position open)"
+        elif not sig["buy"]:
+            row["action"] = "NO TRADE"
+        else:
+            res = buy(sig, acc.equity, a.dry_run)
+            row.update(res)
+            row["action"] = "BUY" if res["ok"] and not a.dry_run else ("BUY (dry-run ok)" if res["ok"] else "BUY FAILED")
+        log(row)
+        print(json.dumps(row, indent=2, default=str))
+        report()
+    finally:
+        mt5.shutdown()
