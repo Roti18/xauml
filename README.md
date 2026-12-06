@@ -63,7 +63,15 @@ Semua pengaturan ada di `config.py`. Hasil tersimpan di `results/`, riwayat seti
 
 ## Rencana
 
-- Paper trading semi otomatis di akun demo MT5
-- Entry di M15 untuk hari dengan sinyal buy dari D1
-- Sinyal sell hanya di bawah MA200
-- Fitur berita
+- [x] Pipeline data, fitur, label triple barrier
+- [x] Walk-forward CV dengan purge dan sanity check kebocoran data
+- [x] Model H1 untuk day trading (tidak lolos holdout)
+- [x] Fitur timeframe besar dan fitur makro harian DXY, US10Y (makro tidak membantu)
+- [x] Grid eksperimen H4 dan D1, mode buy only, buy dan sell, sell dengan threshold ketat
+- [x] Holdout 2024 sampai 2025
+- [x] Forward test data MT5 Feb sampai Nov 2026
+- [x] Filter tren MA200 dan sizing risiko 1% per trade
+- [ ] Paper trading semi otomatis di akun demo MT5
+- [ ] Entry di M15 untuk hari dengan sinyal buy dari D1
+- [ ] Sinyal sell hanya di bawah MA200
+- [ ] Fitur berita
