@@ -71,6 +71,7 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 | `forward.py` | Forward test di data baru |
 | `experiment.py` | Grid search setup di CV |
 | `experiment_filters.py` | Perbandingan trend filter dan position sizing |
+| `experiment_entry.py` | Perbandingan cara entry di M15 |
 | `fetch_macro.py` | Download DXY dan US10Y harian |
 | `paper.py` | Paper trading di MT5 demo |
 | `check.py` | Sanity check |
@@ -87,6 +88,6 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 - [x] Trend filter MA200 dan position sizing risk 1% per trade
 - [x] Script paper trading semi otomatis (`paper.py`), dry-run dan order_check lolos
 - [ ] Paper trading live di MT5 demo account, minimal 20 trade
-- [ ] Entry di M15 untuk hari dengan buy signal dari D1
+- [x] Entry di M15 untuk hari dengan buy signal dari D1 (limit 0.25 ATR atau buy di close: return/drawdown 5.4 vs 4.4 market open, selisih kecil, belum dipakai)
 - [x] Sell signal hanya di bawah MA200 (tidak membantu: win rate sell 51%, drawdown 2x lipat, tetap buy only)
 - [ ] News features
