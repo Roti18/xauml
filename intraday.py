@@ -4,6 +4,7 @@ Judged on CV only (2016-2023); holdout 2024+ untouched. Buy and sell both allowe
 
   .venv\Scripts\python intraday.py day
   .venv\Scripts\python intraday.py scalp
+  .venv\Scripts\python intraday.py m1       (M1 from 2017, several minutes)
 Writes results/intraday_<profile>.csv (one row per side mode x threshold, plus always-long).
 """
 import sys
@@ -18,6 +19,7 @@ import train
 PROFILES = {  # barrier in ATR(14) of the profile's own timeframe; horizon in its candles
     "day": dict(data="data/XAU_15m_data.csv", horizon=16, barrier=2.0),   # hold up to 4h, SL ~$12 now
     "scalp": dict(data="data/XAU_5m_data.csv", horizon=12, barrier=2.0),  # hold up to 1h, SL ~$6 now
+    "m1": dict(data="data/XAU_1m_data.csv", horizon=30, barrier=2.0, start="2017-01-01", first_test=2020),  # up to 30 min, SL ~$2.6
 }
 START, FIRST_TEST_YEAR = "2012-01-01", 2016
 COST = 0.0001  # round trip ~$0.38 at 3760: real spread ~$0.15-0.30 plus slippage
@@ -40,7 +42,8 @@ def use(name):
 
 def dataset(name):
     """Labelled rows (features + D1 context) of a profile, from START on."""
-    d, feats = train.build(data.load(use(name)["data"]).loc[START:])
+    p = use(name)
+    d, feats = train.build(data.load(p["data"]).loc[p.get("start", START):])
     ctx = d1_context(d.index)
     return d.join(ctx).dropna(subset=list(ctx.columns)), feats + list(ctx.columns)
 
@@ -48,8 +51,8 @@ def dataset(name):
 def run(name):
     d, feats = dataset(name)
     dev = d[d["exit_time"] < pd.Timestamp(C.HOLDOUT_START)]
-    print(f"{name}: {len(dev)} rows, {len(feats)} features, training {2024 - FIRST_TEST_YEAR} CV folds...")
-    o = train.oof(dev, feats, FIRST_TEST_YEAR)
+    print(f"{name}: {len(dev)} rows, {len(feats)} features, training {2024 - PROFILES[name].get("first_test", FIRST_TEST_YEAR)} CV folds...")
+    o = train.oof(dev, feats, PROFILES[name].get("first_test", FIRST_TEST_YEAR))
     o["dist_ma200"] = dev.loc[o.index, "d1_dist_ma200"]  # trend filter = D1 MA200 side
     days = o.index.normalize().nunique()
 
@@ -69,7 +72,7 @@ def run(name):
     cols = ["mode", "d1_filter", "threshold", "trades", "trades_per_day", "win_rate", "avg_ret", "total_ret",
             "max_dd", "ret_over_dd", "years_positive"]
     pd.set_option("display.width", 200)
-    print(f"AUC {res.auc[0]:.4f} | risk {C.RISK_PER_TRADE:.0%}/trade, returns in account terms, CV {FIRST_TEST_YEAR}-2023")
+    print(f"AUC {res.auc[0]:.4f} | risk {C.RISK_PER_TRADE:.0%}/trade, returns in account terms, CV {PROFILES[name].get("first_test", FIRST_TEST_YEAR)}-2023")
     print(res[cols].round(4).to_string(index=False))
 
 
