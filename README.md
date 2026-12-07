@@ -56,6 +56,8 @@ MT5 harus terbuka, login ke demo account, dan tombol Algo Trading menyala. Scrip
 
 Dengan risk 1% dan SL 2 ATR D1, lot minimum 0.01 butuh equity sekitar $24.000 (ATR Desember 2026). Account lebih kecil tidak bisa entry dengan aturan ini.
 
+Untuk simulasi saldo tertentu, salin `.env.example` ke `.env` lalu isi `BALANCE` (dalam mata uang account). Kalau kosong, lot dihitung dari equity asli di MT5.
+
 Semua parameter ada di `config.py`. Output tersimpan di `results/`, history setiap run ada di `results/history.csv`.
 
 ## Files
