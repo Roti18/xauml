@@ -109,8 +109,9 @@ def step(booster, feats, adaptive=False):
         row["action"] = row["side"] if res["ok"] else row["side"] + " FAILED"
         extra = f" | {row['side']} {lot} lot @ {res.get('price')} SL {sl} TP {tp} risk {row['risk_money']} {res['comment']}"
     paper.log({"run_time": datetime.now().isoformat(timespec="seconds"), **row})
-    need = f" (need conf {row['ref']:.3f})" if "ref" in row else ""
-    print(f"{row['bar']} close {row['close']:.2f} p={p:.3f}{need} d1_ma200={d1:+.1%} -> {row['action']}{extra}", flush=True)
+    way, conf = ("BUY", p) if d1 > 0 else ("SELL", 1 - p)
+    need = f" | {way} only, conf {conf:.3f} need {row['ref'] if 'ref' in row else THR:.3f}"
+    print(f"{row['bar']} close {row['close']:.2f} p_up={p:.3f}{need} | d1_ma200={d1:+.1%} -> {row['action']}{extra}", flush=True)
 
 
 if __name__ == "__main__":
