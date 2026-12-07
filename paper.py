@@ -6,6 +6,7 @@ with Algo Trading on.
   .venv\Scripts\python paper.py --dry-run  # same, but only order_check (no order sent)
   .venv\Scripts\python paper.py --report   # only evaluate closed paper trades vs backtest
   .venv\Scripts\python paper.py --smoke    # plumbing test: open 0.01 lot BUY, close it at once (own tag)
+  .venv\Scripts\python paper.py --no-filter  # side test without MA200 filter (own magic and log files)
 
 Writes results/paper_log.csv (every run) and results/paper_trades.csv (closed trades).
 """
@@ -187,7 +188,12 @@ if __name__ == "__main__":
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--no-filter", action="store_true", help="ignore MA200 filter, separate magic/log")
     a = ap.parse_args()
+    if a.no_filter:  # side experiment: more entries, kept apart from the main paper test
+        C.TREND_FILTER = False
+        MAGIC = 180620
+        LOG, TRADES = f"{C.RESULTS}/paper_log_nofilter.csv", f"{C.RESULTS}/paper_trades_nofilter.csv"
     acc = connect()
     try:
         if a.report:
