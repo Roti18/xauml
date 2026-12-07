@@ -23,23 +23,30 @@ START, FIRST_TEST_YEAR = "2012-01-01", 2016
 COST = 0.0001  # round trip ~$0.38 at 3760: real spread ~$0.15-0.30 plus slippage
 
 
-def d1_context(index):
+def d1_context(index, d1=None):
     """D1 features of the last FULLY closed day before each intraday candle's date."""
-    d1 = data.load(C.DATA)
+    d1 = data.load(C.DATA) if d1 is None else d1
     f = data.features(d1, None, True)[["dist_ma200", "ret_20", "ret_60", "range_pos_250", "rsi", "atr_pct"]]
     f = f.add_prefix("d1_").rename_axis("day").reset_index()
     out = pd.merge_asof(pd.DataFrame({"day": index.normalize()}), f, on="day", allow_exact_matches=False)
     return out.drop(columns="day").set_axis(index)
 
 
-def run(name):
+def use(name):
     p = PROFILES[name]
     C.HORIZON, C.BARRIER_ATR, C.EXTRA_FEATURES, C.HALF_LIFE_YEARS = p["horizon"], p["barrier"], False, 3
-    df = data.load(p["data"]).loc[START:]
-    d, feats = train.build(df)
+    return p
+
+
+def dataset(name):
+    """Labelled rows (features + D1 context) of a profile, from START on."""
+    d, feats = train.build(data.load(use(name)["data"]).loc[START:])
     ctx = d1_context(d.index)
-    d = d.join(ctx).dropna(subset=list(ctx.columns))
-    feats += list(ctx.columns)
+    return d.join(ctx).dropna(subset=list(ctx.columns)), feats + list(ctx.columns)
+
+
+def run(name):
+    d, feats = dataset(name)
     dev = d[d["exit_time"] < pd.Timestamp(C.HOLDOUT_START)]
     print(f"{name}: {len(dev)} rows, {len(feats)} features, training {2024 - FIRST_TEST_YEAR} CV folds...")
     o = train.oof(dev, feats, FIRST_TEST_YEAR)
