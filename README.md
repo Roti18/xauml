@@ -54,6 +54,7 @@ MT5 harus terbuka, login ke demo account, dan tombol Algo Trading menyala. Scrip
 .venv\Scripts\python paper.py --report     # evaluasi trade yang sudah close vs hasil backtest
 .venv\Scripts\python paper.py --fallback   # BUY LIMIT yang belum ter-fill diganti market BUY
 .venv\Scripts\python paper.py --no-filter  # side test tanpa trend filter MA200, magic dan log terpisah
+.venv\Scripts\python paper_scalp.py        # semi scalper M5, jalan terus sampai Ctrl+C
 ```
 
 Entry pakai BUY LIMIT 0.25 ATR di bawah harga (`ENTRY_LIMIT_ATR` di `config.py`). Kalau sampai sebelum candle D1 close belum ter-fill, `--fallback` cancel limit lalu buy di market dengan SL/TP yang sama.
@@ -83,6 +84,7 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 | `intraday.py` | Model day trading (M15) dan scalping (M5), CV saja |
 | `fetch_macro.py` | Download DXY dan US10Y harian |
 | `paper.py` | Paper trading di MT5 demo |
+| `paper_scalp.py` | Paper trading semi scalper M5 di MT5 demo, loop setiap candle M5 |
 | `check.py` | Sanity check |
 
 ## Roadmap
