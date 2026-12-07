@@ -7,6 +7,8 @@ with Algo Trading on.
   .venv\Scripts\python paper.py --report   # only evaluate closed paper trades vs backtest
   .venv\Scripts\python paper.py --smoke    # plumbing test: open 0.01 lot BUY, close it at once (own tag)
   .venv\Scripts\python paper.py --no-filter  # side test without MA200 filter (own magic and log files)
+  .venv\Scripts\python paper.py --fallback   # before D1 close: unfilled BUY LIMIT -> cancel, market BUY
+With ENTRY_LIMIT_ATR > 0 (config.py) the daily run places a BUY LIMIT instead of buying at once.
 
 Writes results/paper_log.csv (every run) and results/paper_trades.csv (closed trades).
 """
@@ -85,6 +87,14 @@ def ours():
     return [p for p in (mt5.positions_get(symbol=SYMBOL) or []) if p.magic == MAGIC]
 
 
+def pending():
+    return [o for o in (mt5.orders_get(symbol=SYMBOL) or []) if o.magic == MAGIC]
+
+
+def cancel(o, dry):
+    return send({"action": mt5.TRADE_ACTION_REMOVE, "order": o.ticket}, dry)
+
+
 def send(req, dry):
     res = mt5.order_check(req) if dry else mt5.order_send(req)
     if res is None:
@@ -120,20 +130,44 @@ def lot_for(equity, sl_dist):
     return round(min(lot, i.volume_max), 2), money_per_lot, i.volume_min
 
 
-def buy(sig, equity, dry):
+def buy(sig, equity, dry, sl=None, tp=None):
+    """SL/TP = price +-BARRIER_ATR*ATR. With ENTRY_LIMIT_ATR > 0 places a BUY LIMIT that far below
+    price (same SL/TP, so a fill means less risk, more reward); else a market BUY.
+    Passing sl/tp = market BUY against those levels (fallback for an unfilled limit)."""
     tick = mt5.symbol_info_tick(SYMBOL)
     i = mt5.symbol_info(SYMBOL)
-    sl_dist = C.BARRIER_ATR * sig["atr"]
-    lot, money_per_lot, vmin = lot_for(equity, sl_dist)
+    ref = tick.ask
+    if sl is None:
+        sl, tp = round(ref - C.BARRIER_ATR * sig["atr"], i.digits), round(ref + C.BARRIER_ATR * sig["atr"], i.digits)
+        limit = C.ENTRY_LIMIT_ATR > 0
+    else:
+        limit = False
+    price = round(ref - C.ENTRY_LIMIT_ATR * sig["atr"], i.digits) if limit else ref
+    if price <= sl:
+        return {"ok": False, "comment": f"price {price} already at/below SL {sl}"}
+    lot, money_per_lot, vmin = lot_for(equity, price - sl)
     if lot < vmin:
         return {"ok": False, "comment": f"lot {lot} < min {vmin}: account too small for 1% risk"}
-    price = tick.ask
-    req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": SYMBOL, "volume": lot, "type": mt5.ORDER_TYPE_BUY,
-           "price": price, "sl": round(price - sl_dist, i.digits), "tp": round(price + sl_dist, i.digits),
-           "deviation": 50, "magic": MAGIC, "comment": "xauml d1", "type_time": mt5.ORDER_TIME_GTC,
-           "type_filling": filling()}
-    return {**send(req, dry), "lot": lot, "price": price, "sl": req["sl"], "tp": req["tp"],
-            "risk_money": round(lot * money_per_lot, 2)}
+    req = {"symbol": SYMBOL, "volume": lot, "price": price, "sl": sl, "tp": tp, "magic": MAGIC,
+           "comment": "xauml d1", "type_time": mt5.ORDER_TIME_GTC}
+    if limit:
+        req.update(action=mt5.TRADE_ACTION_PENDING, type=mt5.ORDER_TYPE_BUY_LIMIT, type_filling=mt5.ORDER_FILLING_RETURN)
+    else:
+        req.update(action=mt5.TRADE_ACTION_DEAL, type=mt5.ORDER_TYPE_BUY, deviation=50, type_filling=filling())
+    return {**send(req, dry), "order_type": "BUY LIMIT" if limit else "BUY", "lot": lot, "price": price,
+            "sl": sl, "tp": tp, "risk_money": round(lot * money_per_lot, 2)}
+
+
+def fallback(equity, dry):
+    """Before the D1 close: an unfilled BUY LIMIT is cancelled and replaced by a market BUY, same SL/TP."""
+    rows = []
+    for o in pending():
+        c = cancel(o, dry)
+        res = buy(None, equity, dry, sl=o.sl, tp=o.tp) if c["ok"] else {"ok": False}
+        rows.append({"run_time": datetime.now().isoformat(timespec="seconds"), "dry_run": dry, "cancelled": o.ticket,
+                     **res, "action": "FALLBACK BUY" if res["ok"] else "FALLBACK FAILED"})
+        log(rows[-1])
+    print(json.dumps(rows, indent=2, default=str) if rows else "fallback: no unfilled BUY LIMIT")
 
 
 def smoke(dry):
@@ -170,7 +204,7 @@ def report():
     risk = {}
     if os.path.exists(LOG):
         lg = pd.read_csv(LOG)
-        lg = lg[lg["action"] == "BUY"]
+        lg = lg[lg["action"].isin(["BUY", "BUY LIMIT", "FALLBACK BUY"])]
         risk = dict(zip(lg["order"], lg["risk_money"]))
     rows = []
     for pid, g in df.groupby("position_id"):
@@ -199,6 +233,7 @@ if __name__ == "__main__":
     ap.add_argument("--report", action="store_true")
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--no-filter", action="store_true", help="ignore MA200 filter, separate magic/log")
+    ap.add_argument("--fallback", action="store_true", help="before D1 close: unfilled BUY LIMIT -> market BUY")
     a = ap.parse_args()
     if a.no_filter:  # side experiment: more entries, kept apart from the main paper test
         C.TREND_FILTER = False
@@ -215,6 +250,11 @@ if __name__ == "__main__":
         if a.smoke:
             smoke(a.dry_run)
             sys.exit()
+        if a.fallback:
+            fallback(balance(acc), a.dry_run)
+            sys.exit()
+        for o in pending():  # yesterday's limit that the fallback run missed: stale, drop it
+            print("cancel stale BUY LIMIT", o.ticket, cancel(o, a.dry_run))
         df = candles()
         sig = signal(df)
         closed = close_expired(df, a.dry_run)
@@ -228,12 +268,17 @@ if __name__ == "__main__":
         else:
             res = buy(sig, balance(acc), a.dry_run)
             row.update(res)
-            row["action"] = "BUY" if res["ok"] and not a.dry_run else ("BUY (dry-run ok)" if res["ok"] else "BUY FAILED")
+            kind = res.get("order_type", "BUY")
+            row["action"] = kind if res["ok"] and not a.dry_run else (f"{kind} (dry-run ok)" if res["ok"] else f"{kind} FAILED")
         log(row)
         print(json.dumps(row, indent=2, default=str))
         print(f"\n>>> {row['action']}  (signal p={sig['p']} thr={sig['threshold']}, dist_ma200={sig['dist_ma200']:+.1%})")
         for p in ours():
             print(f">>> OPEN BUY {p.volume} lot @ {p.price_open} | SL {p.sl} | TP {p.tp} | now {p.price_current} | P/L {p.profit:+.2f}")
+        for o in pending():
+            print(f">>> WAITING BUY LIMIT {o.volume_current} lot @ {o.price_open} | SL {o.sl} | TP {o.tp} | unfilled -> market buy at fallback run")
+        if row.get("order_type") and row.get("ok"):
+            print(f">>> {row['order_type']} {row['lot']} lot @ {row['price']} | SL {row['sl']} | TP {row['tp']} | risk {row['risk_money']}")
         report()
     finally:
         mt5.shutdown()
