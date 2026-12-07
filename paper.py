@@ -43,6 +43,16 @@ def connect():
     return a
 
 
+def balance(acc):
+    """BALANCE in .env (account currency) overrides the real equity for sizing; empty/missing = real equity."""
+    if os.path.exists(".env"):
+        for line in open(".env"):
+            k, _, v = line.partition("=")
+            if k.strip() == "BALANCE" and v.strip():
+                return float(v)
+    return acc.equity
+
+
 def server_now():
     # MetaQuotes-style server time = New York + 7h (D1 candle closes at NY 17:00 = server 00:00)
     return datetime.now(ZoneInfo("America/New_York")).replace(tzinfo=None) + timedelta(hours=7)
@@ -210,13 +220,13 @@ if __name__ == "__main__":
         closed = close_expired(df, a.dry_run)
         open_now = ours()
         row = {"run_time": datetime.now().isoformat(timespec="seconds"), "dry_run": a.dry_run,
-               "equity": acc.equity, **sig, "closed_expired": json.dumps(closed), "open_positions": len(open_now)}
+               "equity": acc.equity, "sizing_balance": balance(acc), **sig, "closed_expired": json.dumps(closed), "open_positions": len(open_now)}
         if open_now:
             row["action"] = "HOLD (position open)"
         elif not sig["buy"]:
             row["action"] = "NO TRADE"
         else:
-            res = buy(sig, acc.equity, a.dry_run)
+            res = buy(sig, balance(acc), a.dry_run)
             row.update(res)
             row["action"] = "BUY" if res["ok"] and not a.dry_run else ("BUY (dry-run ok)" if res["ok"] else "BUY FAILED")
         log(row)
