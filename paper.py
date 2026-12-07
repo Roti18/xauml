@@ -231,6 +231,9 @@ if __name__ == "__main__":
             row["action"] = "BUY" if res["ok"] and not a.dry_run else ("BUY (dry-run ok)" if res["ok"] else "BUY FAILED")
         log(row)
         print(json.dumps(row, indent=2, default=str))
+        print(f"\n>>> {row['action']}  (signal p={sig['p']} thr={sig['threshold']}, dist_ma200={sig['dist_ma200']:+.1%})")
+        for p in ours():
+            print(f">>> OPEN BUY {p.volume} lot @ {p.price_open} | SL {p.sl} | TP {p.tp} | now {p.price_current} | P/L {p.profit:+.2f}")
         report()
     finally:
         mt5.shutdown()
