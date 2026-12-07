@@ -52,7 +52,13 @@ MT5 harus terbuka, login ke demo account, dan tombol Algo Trading menyala. Scrip
 .venv\Scripts\python paper.py              # harian: tutup posisi expired, cek signal, entry BUY kalau ada
 .venv\Scripts\python paper.py --dry-run    # sama tapi order tidak dikirim
 .venv\Scripts\python paper.py --report     # evaluasi trade yang sudah close vs hasil backtest
+.venv\Scripts\python paper.py --fallback   # BUY LIMIT yang belum ter-fill diganti market BUY
+.venv\Scripts\python paper.py --no-filter  # side test tanpa trend filter MA200, magic dan log terpisah
 ```
+
+Entry pakai BUY LIMIT 0.25 ATR di bawah harga (`ENTRY_LIMIT_ATR` di `config.py`). Kalau sampai sebelum candle D1 close belum ter-fill, `--fallback` cancel limit lalu buy di market dengan SL/TP yang sama.
+
+Otomatis lewat Windows Task Scheduler dengan `run_daily.bat`: task `xauml daily` Senin sampai Jumat 06:30 WIB, task `xauml fallback` Selasa sampai Sabtu 03:30 WIB. Output di `results/daily.log`.
 
 Dengan risk 1% dan SL 2 ATR D1, lot minimum 0.01 butuh equity sekitar $24.000 (ATR Desember 2026). Account lebih kecil tidak bisa entry dengan aturan ini.
 
@@ -90,6 +96,6 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 - [x] Trend filter MA200 dan position sizing risk 1% per trade
 - [x] Script paper trading semi otomatis (`paper.py`), dry-run dan order_check lolos
 - [ ] Paper trading live di MT5 demo account, minimal 20 trade
-- [x] Entry di M15 untuk hari dengan buy signal dari D1 (limit 0.25 ATR atau buy di close: return/drawdown 5.4 vs 4.4 market open, selisih kecil, belum dipakai)
+- [x] Entry di M15 untuk hari dengan buy signal dari D1 (limit 0.25 ATR atau buy di close: return/drawdown 5.4 vs 4.4 market open, dipakai di `paper.py`)
 - [x] Sell signal hanya di bawah MA200 (tidak membantu: win rate sell 51%, drawdown 2x lipat, tetap buy only)
 - [ ] News features
