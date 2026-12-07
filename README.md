@@ -80,6 +80,7 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 | `experiment.py` | Grid search setup di CV |
 | `experiment_filters.py` | Perbandingan trend filter dan position sizing |
 | `experiment_entry.py` | Perbandingan cara entry di M15 |
+| `intraday.py` | Model day trading (M15) dan scalping (M5), CV saja |
 | `fetch_macro.py` | Download DXY dan US10Y harian |
 | `paper.py` | Paper trading di MT5 demo |
 | `check.py` | Sanity check |
@@ -98,4 +99,5 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 - [ ] Paper trading live di MT5 demo account, minimal 20 trade
 - [x] Entry di M15 untuk hari dengan buy signal dari D1 (limit 0.25 ATR atau buy di close: return/drawdown 5.4 vs 4.4 market open, dipakai di `paper.py`)
 - [x] Sell signal hanya di bawah MA200 (tidak membantu: win rate sell 51%, drawdown 2x lipat, tetap buy only)
+- [x] Model intraday `intraday.py`: day trading M15 dan scalping M5 (banyak entry per hari rugi karena spread, hanya threshold tinggi dengan D1 filter yang positif, sekitar 1 trade per minggu)
 - [ ] News features
