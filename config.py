@@ -21,7 +21,10 @@ TREND_FILTER = True      # buy only above MA200 (sell only below). CV: better re
 RISK_PER_TRADE = 0.01    # size each trade so hitting the stop loses 1% of the account
                          # (pnl/max_dd then in account terms). None = full size, pnl = price return.
 
-MODE = "long"         # "both" | "long" (buy-only) | "asym" (short needs SHORT_THR confidence)
+ENTRY_LIMIT_ATR = 0.25  # paper.py: BUY LIMIT this many D1 ATR below price; unfilled -> market buy before day close
+                         # (experiment_entry.py: ret/dd 5.4 vs 4.4 market). 0 = market order at once.
+
+MODE = "long"        # "both" | "long" (buy-only) | "asym" (short needs SHORT_THR confidence)
 SHORT_THR = 0.66         # only used by MODE="asym": short if p <= 1 - SHORT_THR
 THRESHOLDS = [0.50, 0.52, 0.54, 0.56, 0.58, 0.60]  # long if p>=thr (short if p<=1-thr in "both")
 MIN_TRADES = 100               # threshold ignored if CV has fewer trades in total (whole years flat is fine in "long")
