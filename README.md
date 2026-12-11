@@ -59,7 +59,7 @@ MT5 harus terbuka, login ke demo account, dan tombol Algo Trading menyala. Scrip
 
 Entry pakai BUY LIMIT 0.25 ATR di bawah harga (`ENTRY_LIMIT_ATR` di `config.py`). Kalau sampai sebelum candle D1 close belum ter-fill, `--fallback` cancel limit lalu buy di market dengan SL/TP yang sama.
 
-Otomatis lewat Windows Task Scheduler dengan `run_daily.bat`: task `xauml daily` Senin sampai Jumat 06:30 WIB, task `xauml fallback` Selasa sampai Sabtu 03:30 WIB. Output di `results/daily.log`.
+Otomatis lewat Windows Task Scheduler dengan `run_daily.bat`: task `xauml daily` Senin sampai Jumat 06:30 WIB, task `xauml fallback` Selasa sampai Sabtu 03:30 WIB. Task dijalankan tersembunyi (`conhost.exe --headless`), jadi tidak muncul jendela cmd. Output di `results/daily.log`. Laptop harus menyala, MT5 terbuka, dan Algo Trading aktif.
 
 Dengan risk 1% dan SL 2 ATR D1, lot minimum 0.01 butuh equity sekitar $24.000 (ATR Desember 2026). Account lebih kecil tidak bisa entry dengan aturan ini.
 
@@ -82,6 +82,7 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 | `experiment_filters.py` | Perbandingan trend filter dan position sizing |
 | `experiment_entry.py` | Perbandingan cara entry di M15 |
 | `intraday.py` | Model day trading (M15) dan scalping (M5), CV saja |
+| `ea_backtest.py` | Tiruan EA dari Facebook (EMA, liquidity sweep S/R, 2 layer, hedge, exit 3 jam), tanpa ML |
 | `fetch_macro.py` | Download DXY dan US10Y harian |
 | `paper.py` | Paper trading di MT5 demo |
 | `paper_scalp.py` | Paper trading semi scalper M5 di MT5 demo, loop setiap candle M5 |
@@ -102,4 +103,5 @@ Semua parameter ada di `config.py`. Output tersimpan di `results/`, history seti
 - [x] Entry di M15 untuk hari dengan buy signal dari D1 (limit 0.25 ATR atau buy di close: return/drawdown 5.4 vs 4.4 market open, dipakai di `paper.py`)
 - [x] Sell signal hanya di bawah MA200 (tidak membantu: win rate sell 51%, drawdown 2x lipat, tetap buy only)
 - [x] Model intraday `intraday.py`: day trading M15 dan scalping M5 (banyak entry per hari rugi karena spread, hanya threshold tinggi dengan D1 filter yang positif, sekitar 1 trade per minggu)
+- [x] Tiruan EA Facebook `ea_backtest.py`: win rate 66% tapi rugi setelah spread (M15 profit factor 0.87, M5 0.67), hedge sama saja dengan stop loss plus spread ekstra
 - [ ] News features
